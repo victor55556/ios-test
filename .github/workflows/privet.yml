@@ -1,0 +1,43 @@
+name: Build Privet
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/privet.yml', 'Privet.swift']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile for iPhone
+        run: |
+          set -euo pipefail
+          mkdir -p Payload/Privet.app
+          app=Payload/Privet.app
+          xcrun --sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios16.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" Privet.swift -o "$app/Privet"
+          python3 - <<'PY'
+          import plistlib
+          with open('Payload/Privet.app/Info.plist','wb') as f:
+              plistlib.dump(dict(CFBundleIdentifier='com.victor55556.privet',
+                  CFBundleName='Privet', CFBundleDisplayName='Привет',
+                  CFBundleExecutable='Privet', CFBundlePackageType='APPL',
+                  CFBundleVersion='1', CFBundleShortVersionString='1.0',
+                  CFBundleInfoDictionaryVersion='6.0', MinimumOSVersion='16.0',
+                  CFBundleSupportedPlatforms=['iPhoneOS'], UIDeviceFamily=[1],
+                  LSRequiresIPhoneOS=True, UILaunchScreen={},
+                  UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait']),f)
+          PY
+          plutil -lint "$app/Info.plist"
+          lipo -verify_arch arm64 "$app/Privet"
+          zip -qr Privet-unsigned.ipa Payload
+          unzip -t Privet-unsigned.ipa
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Privet-unsigned
+          path: Privet-unsigned.ipa
+          if-no-files-found: error
